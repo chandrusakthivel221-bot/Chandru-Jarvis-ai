@@ -36,6 +36,7 @@ import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.chandru.jarvis.MainActivity
+import com.chandru.jarvis.core.JarvisPrefs
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -53,9 +54,6 @@ class FloatingOrbService : Service(), TextToSpeech.OnInitListener {
         const val ACTION_TRIGGER_VOICE = "com.chandru.jarvis.ACTION_TRIGGER_VOICE"
         private const val CHANNEL_ID = "jarvis_orb_channel"
         private const val NOTIFICATION_ID = 1001
-
-        // Optional: Set your Gemini API key via BuildConfig or prefs; keep empty if offline-only
-        private const val GEMINI_API_KEY = ""
         private const val GEMINI_MODEL = "gemini-2.5-flash"
     }
 
@@ -268,8 +266,8 @@ class FloatingOrbService : Service(), TextToSpeech.OnInitListener {
 
         mainHandler.post {
             if (replyView == null) {
-                val card = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
+                val card = LinearLayout
+                                    orientation = LinearLayout.VERTICAL
                     setPadding(
                         (14 * density).toInt(),
                         (12 * density).toInt(),
@@ -525,9 +523,9 @@ class FloatingOrbService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun askAiForAnswer(question: String) {
-        val apiKey = GEMINI_API_KEY.trim()
+        val apiKey = JarvisPrefs.getGeminiApiKey(this)
         if (apiKey.isEmpty()) {
-            val fallback = "Intha kelvikku AI API key set pannala. Offline commands: Battery, RAM, YouTube, WhatsApp, Settings."
+            val fallback = "Intha kelvikku AI API key set pannala. App-la API key save pannu."
             showFloatingReply("Q: $question", fallback)
             speak(fallback)
             return
@@ -544,7 +542,7 @@ class FloatingOrbService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-        private fun requestGeminiAnswer(apiKey: String, question: String): String {
+    private fun requestGeminiAnswer(apiKey: String, question: String): String {
         val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$GEMINI_MODEL:generateContent?key=$apiKey"
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
