@@ -2,22 +2,20 @@ package com.chandru.jarvis.core
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 
 class SecurePrefs(context: Context) {
 
-    private val masterKey: MasterKey = MasterKey.Builder(context)
-        .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-        .build()
+    private val prefs: SharedPreferences =
+        context.getSharedPreferences("chandru_jarvis_prefs", Context.MODE_PRIVATE)
 
-    private val prefs: SharedPreferences = EncryptedSharedPreferences.create(
-        context,
-        "chandru_jarvis_secure_prefs",
-        masterKey,
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_GCM,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-    )
+    fun saveApiKey(value: String) = putString("api_key", value)
+    fun getApiKey(defaultValue: String = ""): String = getString("api_key", defaultValue)
+
+    fun saveModel(value: String) = putString("model", value)
+    fun getModel(defaultValue: String = "gemini-2.5-flash"): String = getString("model", defaultValue)
+
+    fun saveLanguage(value: String) = putString("language", value)
+    fun getLanguage(defaultValue: String = "ta-IN"): String = getString("language", defaultValue)
 
     fun putString(key: String, value: String) {
         prefs.edit().putString(key, value).apply()
