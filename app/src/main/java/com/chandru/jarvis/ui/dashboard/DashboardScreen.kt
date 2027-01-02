@@ -1,94 +1,469 @@
 package com.chandru.jarvis.ui.dashboard
 
+import android.app.ActivityManager
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BatteryChargingFull
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.RecordVoiceOver
+import androidx.compose.material.icons.outlined.Send
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.sin
+
+private val NeonGreen = Color(0xFF00FF66)
+private val NeonGreenSoft = Color(0xFF19E66D)
+private val BgDark = Color(0xFF050B07)
+private val CardDark = Color(0xFF0B1610)
+private val BorderDark = Color(0xFF1B3A28)
+
+private data class CommandLog(val title: String, val time: String)
 
 @Composable
 fun DashboardScreen(
     onVoiceClick: () -> Unit = {},
-    onSendCommand: (String) -> Unit = {}
+    onSendCommand: (String) -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onToggleOverlay: () -> Unit = {}
 ) {
+    val context = LocalContext.current
+    var selectedTab by remember { mutableStateOf("Dashboard") }
+    var orbState by remember { mutableStateOf("READY") }
     var commandText by remember { mutableStateOf("") }
-    var statusText by remember { mutableStateOf("JARVIS Ready") }
-    var listening by remember { mutableStateOf(false) }
+    var statusMessage by remember { mutableStateOf("I AM LISTENING, CHANDRU") }
 
-    Scaffold { innerPadding ->
-        Column(
+    val recentCommands = remember {
+        mutableStateListOf(
+            CommandLog("Increase brightness", "11:25 AM"),
+            CommandLog("Open YouTube", "11:24 AM"),
+            CommandLog("Show my photos", "11:22 AM"),
+            CommandLog("Battery percentage", "11:20 AM")
+        )
+    }
+
+    val exampleCommands = remember {
+        listOf(
+            "Brightness 100 percent / அதிக செய்",
+            "YouTube திற",
+            "இந்த Screen-ல இருக்குறதை புரிஞ்சு சொல்லு",
+            "WhatsApp-க்கு Message அனுப்பு",
+            "Screenshot எடுத்து Gallery-ல save செய்",
+            "Blue Light filter On பண்ணு"
+        )
+    }
+
+    val batteryPct = remember(context) { readBatteryPercent(context) }
+    val ramText = remember(context) { readRamSummary(context) }
+
+    val navItems = listOf(
+        Triple("Dashboard", Icons.Outlined.Dashboard, "Dashboard"),
+        Triple("Commands", Icons.Outlined.Terminal, "Commands"),
+        Triple("Memory", Icons.Outlined.Memory, "Memory"),
+        Triple("Automation", Icons.Outlined.AutoAwesome, "Automation"),
+        Triple("Settings", Icons.Outlined.Settings, "Settings"),
+        Triple("About Jarvis", Icons.Outlined.Info, "About")
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BgDark)
+    ) {
+        // Top Header
+        Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .fillMaxWidth()
+                .background(CardDark)
+                .border(1.dp, BorderDark)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = "CHANDRU JARVIS AI",
-                style = MaterialTheme.typography.headlineMedium
-            )
-
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(text = "Status", style = MaterialTheme.typography.titleMedium)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(text = statusText)
-                }
+            Column {
+                Text(
+                    text = "CHANDRU JARVIS",
+                    color = NeonGreen,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                )
+                Text(
+                    text = "CONTROL PANEL • $orbState",
+                    color = Color(0xFF8CB59B),
+                    fontSize = 11.sp
+                )
             }
-
-            OutlinedTextField(
-                value = commandText,
-                onValueChange = { commandText = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Enter command") },
-                singleLine = true
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    onClick = {
-                        listening = !listening
-                        statusText = if (listening) "Listening..." else "JARVIS Ready"
-                        onVoiceClick()
-                    },
-                    modifier = Modifier.weight(1f)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Surface(
+                    color = Color(0xFF0F2619),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, NeonGreen.copy(alpha = 0.5f)),
+                    modifier = Modifier.clickable {
+                        orbState = "OVERLAY"
+                        onToggleOverlay()
+                    }
                 ) {
-                    Text(if (listening) "Stop Voice" else "Voice")
+                    Text(
+                        text = "Orb",
+                        color = NeonGreen,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
                 }
-
-                Button(
-                    onClick = {
-                        if (commandText.isNotBlank()) {
-                            statusText = "Sent: $commandText"
-                            onSendCommand(commandText.trim())
-                            commandText = ""
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Send")
+                IconButton(onClick = onOpenSettings) {
+                    Icon(
+                        imageVector = Icons.Outlined.Settings,
+                        contentDescription = "Settings",
+                        tint = NeonGreen
+                    )
                 }
             }
         }
-    }
-}
 
+        // Compact Navigation Strip (Mobile-friendly)
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(navItems) { (label, icon, key) ->
+                val active = selectedTab == key
+                Surface(
+                    color = if (active) NeonGreen.copy(alpha = 0.16f) else CardDark,
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (active) NeonGreen else BorderDark
+                    ),
+                    modifier = Modifier.clickable { selectedTab = key }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = label,
+                            tint = if (active) NeonGreen else Color(0xFF9AB8A6),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = label,
+                            color = if (active) Color.White else Color(0xFF9AB8A6),
+                            fontSize = 12.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                    }
+                }
+            }
+        }
+
+        // Main Scrollable Content
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                // 3D Neon Orb + Waveform Card
+                Surface(
+                    color = CardDark,
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, BorderDark),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "How can I help you today?",
+                            color = Color(0xFFB7D4C3),
+                            fontSize = 13.sp
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        JarvisNeonOrb(
+                            active = orbState == "LISTENING" || orbState == "THINKING",
+                            label = "JARVIS",
+                            onClick = {
+                                orbState = if (orbState == "LISTENING") "READY" else "LISTENING"
+                                statusMessage = if (orbState == "LISTENING") {
+                                    "Listening..."
+                                } else {
+                                    "I AM LISTENING, CHANDRU"
+                                }
+                                onVoiceClick()
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = statusMessage,
+                            color = NeonGreenSoft,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+
+            item {
+                // Quick Actions Row (matches image control strip)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    QuickActionTile("Voice", Icons.Outlined.RecordVoiceOver, Modifier.weight(1f)) {
+                        orbState = "LISTENING"
+                        statusMessage = "Listening..."
+                        onVoiceClick()
+                    }
+                    QuickActionTile("Screen", Icons.Outlined.Visibility, Modifier.weight(1f)) {
+                        orbState = "THINKING"
+                        statusMessage = "Reading current screen..."
+                    }
+                    QuickActionTile("Apps", Icons.Outlined.Apps, Modifier.weight(1f)) {
+                        statusMessage = "App Control ready"
+                    }
+                    QuickActionTile("Files", Icons.Outlined.Folder, Modifier.weight(1f)) {
+                        statusMessage = "Files & Media ready"
+                    }
+                }
+            }
+
+            item {
+                // Status Card (Battery, Memory, Network)
+                Surface(
+                    color = CardDark,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, BorderDark),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "STATUS",
+                            color = NeonGreen,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        StatusRow(Icons.Outlined.BatteryChargingFull, "Battery", "$batteryPct%")
+                        StatusRow(Icons.Outlined.Memory, "Memory", ramText)
+                        StatusRow(Icons.Outlined.Wifi, "Network", "Good")
+                    }
+                }
+            }
+
+            item {
+                // Recent Commands Card
+                Surface(
+                    color = CardDark,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, BorderDark),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "RECENT COMMANDS",
+                            color = NeonGreen,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        recentCommands.take(4).forEach { item ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = item.title,
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = item.time,
+                                    color = Color(0xFF8CB59B),
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                // Example Commands (Tamil + English)
+                Surface(
+                    color = CardDark,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, BorderDark),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "EXAMPLE COMMANDS",
+                            color = NeonGreen,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(exampleCommands) { cmd ->
+                                Surface(
+                                    color = Color(0xFF07120C),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, BorderDark),
+                                    modifier = Modifier.clickable {
+                                        commandText = cmd
+                                    }
+                                ) {
+                                    Text(
+                                        text = cmd,
+                                        color = Color(0xFFD6ECE0),
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom Command Input Bar
+        Surface(
+            color = CardDark,
+            border = BorderStroke(1.dp, BorderDark),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = commandText,
+                    onValueChange = { commandText = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = {
+                        Text(
+                            "Speak or type your command...",
+                            color = Color(0xFF6F957F),
+                            fontSize = 13.sp
+                        )
+                    },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = NeonGreen,
+                        unfocusedBorderColor = BorderDark,
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        cursorColor = NeonGreen
+                    )
+                )
+                IconButton(
+                    onClick = {
+                        orbState = "LISTENING"
+                        statusMessage = "Listening..."
+                        onVoiceClick()
+                    }
+                ) {
+                    Icon(Icons.Outlined.Mic, contentDescription = "Mic", tint = NeonGreen)
+                }
+                Button(
+                    onClick = {
+                        val trimmed = commandText.trim()
+                        if (trimmed.isNotEmpty()) {
+                            val now = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date())
+                            recentCommands.add(0, CommandLog(trimmed, now))
+                            statusMessage = "Sent: $trimmed"
+                            orbState = "PROCESSING"
+                   
