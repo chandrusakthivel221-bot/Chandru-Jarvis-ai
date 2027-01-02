@@ -1,6 +1,7 @@
 package com.chandru.jarvis
 
 import android.app.ActivityManager
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -11,6 +12,8 @@ import android.os.Bundle
 import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
+import android.text.InputType
+import android.widget.EditText
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -18,6 +21,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import com.chandru.jarvis.core.JarvisController
+import com.chandru.jarvis.core.JarvisPrefs
 import com.chandru.jarvis.service.FloatingOrbService
 import com.chandru.jarvis.ui.dashboard.DashboardScreen
 import java.util.Locale
@@ -58,7 +62,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                             handleCommandWithReply(command)
                         },
                         onOpenSettings = {
-                            startActivity(Intent(Settings.ACTION_SETTINGS))
+                            showSettingsMenuDialog()
                         },
                         onToggleOverlay = {
                             toggleFloatingOrb()
@@ -93,6 +97,58 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             }
             ttsReady = true
         }
+    }
+
+    private fun showSettingsMenuDialog() {
+        val currentKey = JarvisPrefs.getGeminiApiKey(this)
+        val status = if (currentKey.isNotEmpty()) "Saved" else "Not set"
+        val options = arrayOf(
+            "Set / Update Gemini API Key ($status)",
+            "Clear Gemini API Key",
+            "Open Phone Settings"
+        )
+
+        AlertDialog.Builder(this)
+            .setTitle("JARVIS Settings")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> showGeminiKeyDialog()
+                    1 -> {
+                        JarvisPrefs.clearGeminiApiKey(this)
+                        Toast.makeText(this, "API key cleared", Toast.LENGTH_SHORT).show()
+                    }
+                    2 -> startActivity(Intent(Settings.ACTION_SETTINGS))
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showGeminiKeyDialog() {
+        val density = resources.displayMetrics.density
+        val pad = (16 * density).toInt()
+        val input = EditText(this).apply {
+            hint = "Paste Gemini API Key"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setText(JarvisPrefs.getGeminiApiKey(this@MainActivity))
+            setPadding(pad, pad, pad, pad)
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Gemini API Key")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val key = input.text.toString().trim()
+                if (key.isEmpty()) {
+                    JarvisPrefs.clearGeminiApiKey(this)
+                    Toast.makeText(this, "API key cleared", Toast.LENGTH_SHORT).show()
+                } else {
+                    JarvisPrefs.setGeminiApiKey(this, key)
+                    Toast.makeText(this, "API key saved", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun startVoiceInput(onResult: (String) -> Unit) {
