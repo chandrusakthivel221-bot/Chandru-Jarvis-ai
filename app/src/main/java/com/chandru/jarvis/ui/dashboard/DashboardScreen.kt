@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -142,7 +141,6 @@ fun DashboardScreen(
             .fillMaxSize()
             .background(BgDark)
     ) {
-        // Top Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -194,7 +192,6 @@ fun DashboardScreen(
             }
         }
 
-        // Compact Navigation Strip (Mobile-friendly)
         LazyRow(
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -204,10 +201,7 @@ fun DashboardScreen(
                 Surface(
                     color = if (active) NeonGreen.copy(alpha = 0.16f) else CardDark,
                     shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(
-                        1.dp,
-                        if (active) NeonGreen else BorderDark
-                    ),
+                    border = BorderStroke(1.dp, if (active) NeonGreen else BorderDark),
                     modifier = Modifier.clickable { selectedTab = key }
                 ) {
                     Row(
@@ -232,7 +226,6 @@ fun DashboardScreen(
             }
         }
 
-        // Main Scrollable Content
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
@@ -241,7 +234,6 @@ fun DashboardScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                // 3D Neon Orb + Waveform Card
                 Surface(
                     color = CardDark,
                     shape = RoundedCornerShape(18.dp),
@@ -283,7 +275,6 @@ fun DashboardScreen(
             }
 
             item {
-                // Quick Actions Row (matches image control strip)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -307,7 +298,6 @@ fun DashboardScreen(
             }
 
             item {
-                // Status Card (Battery, Memory, Network)
                 Surface(
                     color = CardDark,
                     shape = RoundedCornerShape(16.dp),
@@ -332,7 +322,6 @@ fun DashboardScreen(
             }
 
             item {
-                // Recent Commands Card
                 Surface(
                     color = CardDark,
                     shape = RoundedCornerShape(16.dp),
@@ -375,7 +364,6 @@ fun DashboardScreen(
             }
 
             item {
-                // Example Commands (Tamil + English)
                 Surface(
                     color = CardDark,
                     shape = RoundedCornerShape(16.dp),
@@ -398,9 +386,7 @@ fun DashboardScreen(
                                     color = Color(0xFF07120C),
                                     shape = RoundedCornerShape(12.dp),
                                     border = BorderStroke(1.dp, BorderDark),
-                                    modifier = Modifier.clickable {
-                                        commandText = cmd
-                                    }
+                                    modifier = Modifier.clickable { commandText = cmd }
                                 ) {
                                     Text(
                                         text = cmd,
@@ -416,7 +402,6 @@ fun DashboardScreen(
             }
         }
 
-        // Bottom Command Input Bar
         Surface(
             color = CardDark,
             border = BorderStroke(1.dp, BorderDark),
@@ -466,4 +451,26 @@ fun DashboardScreen(
                             recentCommands.add(0, CommandLog(trimmed, now))
                             statusMessage = "Sent: $trimmed"
                             orbState = "PROCESSING"
-                   
+                            onSendCommand(trimmed)
+                            commandText = ""
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NeonGreen,
+                        contentColor = Color.Black
+                    )
+                ) {
+                    Icon(Icons.Outlined.Send, contentDescription = "Send", modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun JarvisNeonOrb(
+    active: Boolean,
+    label: String,
+    onClick: () -> Unit
+) {
+    val transition =
