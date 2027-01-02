@@ -25,6 +25,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -35,7 +36,15 @@ import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.chandru.jarvis.MainActivity
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
+import java.util.concurrent.Executors
 import kotlin.math.abs
 
 class FloatingOrbService : Service(), TextToSpeech.OnInitListener {
@@ -44,13 +53,16 @@ class FloatingOrbService : Service(), TextToSpeech.OnInitListener {
         const val ACTION_TRIGGER_VOICE = "com.chandru.jarvis.ACTION_TRIGGER_VOICE"
         private const val CHANNEL_ID = "jarvis_orb_channel"
         private const val NOTIFICATION_ID = 1001
+
+        // Optional: Set your Gemini API key via BuildConfig or prefs; keep empty if offline-only
+        private const val GEMINI_API_KEY = ""
+        private const val GEMINI_MODEL = "gemini-2.5-flash"
     }
 
     private var windowManager: WindowManager? = null
     private var orbView: View? = null
     private var orbLabel: TextView? = null
     private var orbBackground: GradientDrawable? = null
-    private var orbParams: WindowManager.LayoutParams? = null
 
     private var replyView: View? = null
     private var replyTitle: TextView? = null
@@ -59,11 +71,15 @@ class FloatingOrbService : Service(), TextToSpeech.OnInitListener {
     private var speechRecognizer: SpeechRecognizer? = null
     private var isMicActive = false
     private var isListeningNow = false
+    private var isSpeakingNow = false
+    private var lastSpokenText = ""
+    private var lastSpokenAt = 0L
 
     private var tts: TextToSpeech? = null
     private var ttsReady = false
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val networkExecutor = Executors.newSingleThreadExecutor()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -76,10 +92,8 @@ class FloatingOrbService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_TRIGGER_VOICE) {
-            if (!isMicActive) {
-                startContinuousMic()
-            }
+        if (intent?.action == ACTION_TRIGGER_VOICE && !isMicActive) {
+            startContinuousMic()
         }
         return START_STICKY
     }
@@ -90,6 +104,27 @@ class FloatingOrbService : Service(), TextToSpeech.OnInitListener {
             if (tamilRes == TextToSpeech.LANG_MISSING_DATA || tamilRes == TextToSpeech.LANG_NOT_SUPPORTED) {
                 tts?.language = Locale.ENGLISH
             }
+            tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {
+                    isSpeakingNow = true
+                    pauseRecognizerForTts()
+                }
+
+                override fun onDone(utteranceId: String?) {
+                    isSpeakingNow = false
+                    if (isMicActive) {
+                        scheduleNextListen(250L)
+                    }
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    isSpeakingNow = false
+                    if (isMicActive) {
+                        scheduleNextListen(350L)
+                    }
+                }
+            })
             ttsReady = true
         }
     }
@@ -117,7 +152,7 @@ class FloatingOrbService : Service(), TextToSpeech.OnInitListener {
 
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("CHANDRU JARVIS")
-            .setContentText("Floating Orb ready — tap to toggle continuous mic")
+            .setContentText("Always-listen Orb ready — tap to toggle")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
@@ -149,10 +184,7 @@ class FloatingOrbService : Service(), TextToSpeech.OnInitListener {
         }
         orbBackground = drawable
 
-        val container = FrameLayout(this).apply {
-            background = drawable
-        }
-
+        val container = FrameLayout(this).apply { background = drawable }
         val label = TextView(this).apply {
             text = "MIC"
             setTextColor(Color.parseColor("#00FF66"))
@@ -200,25 +232,20 @@ class FloatingOrbService : Service(), TextToSpeech.OnInitListener {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - initialTouchX).toInt()
                     val dy = (event.rawY - initialTouchY).toInt()
-                    if (abs(dx) > 10 || abs(dy) > 10) {
-                        moved = true
-                    }
+                    if (abs(dx) > 10 || abs(dy) > 10) moved = true
                     params.x = initialX + dx
                     params.y = initialY + dy
                     windowManager?.updateViewLayout(container, params)
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!moved) {
-                        toggleContinuousMic()
-                    }
+                    if (!moved) toggleContinuousMic()
                     true
                 }
                 else -> false
             }
         }
 
-        orbParams = params
         orbView = container
         windowManager?.addView(container, params)
     }
@@ -226,7 +253,7 @@ class FloatingOrbService : Service(), TextToSpeech.OnInitListener {
     private fun updateOrbVisual(active: Boolean) {
         val density = resources.displayMetrics.density
         mainHandler.post {
-            orbLabel?.text = if (active) "ON" else "MIC"
+            orbLabel?.text = if (active) "LIVE" else "MIC"
             orbLabel?.setTextColor(if (active) Color.BLACK else Color.parseColor("#00FF66"))
             orbBackground?.setColor(
                 if (active) Color.parseColor("#00FF66") else Color.parseColor("#0B1610")
@@ -319,9 +346,7 @@ class FloatingOrbService : Service(), TextToSpeech.OnInitListener {
                 }
 
                 override fun onBeginningOfSpeech() {}
-
                 override fun onRmsChanged(rmsdB: Float) {}
-
                 override fun onBufferReceived(buffer: ByteArray?) {}
 
                 override fun onEndOfSpeech() {
@@ -330,8 +355,9 @@ class FloatingOrbService : Service(), TextToSpeech.OnInitListener {
 
                 override fun onError(error: Int) {
                     isListeningNow = false
-                    if (isMicActive) {
-                        scheduleNextListen(700L)
+                    if (isMicActive && !isSpeakingNow) {
+                        val delay = if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 500L else 120L
+                        scheduleNextListen(delay)
                     }
                 }
 
@@ -339,19 +365,27 @@ class FloatingOrbService : Service(), TextToSpeech.OnInitListener {
                     isListeningNow = false
                     val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     val spoken = matches?.firstOrNull()?.trim().orEmpty()
-                    if (spoken.isNotEmpty()) {
-                        processSpokenCommand(spoken)
+                    if (spoken.isNotEmpty() && !isSpeakingNow) {
+                        val now = System.currentTimeMillis()
+                        val isDuplicateEcho = spoken.equals(lastSpokenText, ignoreCase = true) && (now - lastSpokenAt) < 3500L
+                        if (!isDuplicateEcho) {
+                            lastSpokenText = spoken
+                            lastSpokenAt = now
+                            processSpokenCommand(spoken)
+                            return
+                        }
                     }
-                    if (isMicActive) {
-                        scheduleNextListen(1200L)
+                    if (isMicActive && !isSpeakingNow) {
+                        scheduleNextListen(120L)
                     }
                 }
 
                 override fun onPartialResults(partialResults: Bundle?) {
+                    if (isSpeakingNow) return
                     val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     val partial = matches?.firstOrNull()?.trim().orEmpty()
                     if (partial.isNotEmpty() && isMicActive) {
-                        showFloatingReply("KEKKUREN...", partial)
+                        showFloatingReply("LIVE LISTEN...", partial)
                     }
                 }
 
@@ -361,11 +395,7 @@ class FloatingOrbService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun toggleContinuousMic() {
-        if (isMicActive) {
-            stopContinuousMic()
-        } else {
-            startContinuousMic()
-        }
+        if (isMicActive) stopContinuousMic() else startContinuousMic()
     }
 
     private fun startContinuousMic() {
@@ -375,7 +405,7 @@ class FloatingOrbService : Service(), TextToSpeech.OnInitListener {
         ) == PackageManager.PERMISSION_GRANTED
 
         if (!hasAudioPerm) {
-            showFloatingReply("PERMISSION NEEDED", "Mic permission allow pannu (App open pannuren)")
+            showFloatingReply("PERMISSION NEEDED", "Mic permission allow pannu")
             val permIntent = Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
@@ -390,82 +420,165 @@ class FloatingOrbService : Service(), TextToSpeech.OnInitListener {
 
         isMicActive = true
         updateOrbVisual(true)
-        showFloatingReply("JARVIS MIC ON", "Kelvi kelu... stop panna Orb-ai tap pannu")
+        showFloatingReply("JARVIS LIVE", "Always listening... stop panna Orb-ai tap pannu")
         launchRecognizerOnce()
     }
 
     private fun stopContinuousMic() {
         isMicActive = false
         isListeningNow = false
+        isSpeakingNow = false
         mainHandler.removeCallbacksAndMessages(null)
         mainHandler.post {
             try {
-                speechRecognizer?.stopListening()
+                tts?.stop()
                 speechRecognizer?.cancel()
             } catch (_: Exception) {
             }
         }
         updateOrbVisual(false)
-        showFloatingReply("JARVIS MIC OFF", "Mic off aagiruchu")
-        mainHandler.postDelayed({ hideFloatingReply() }, 1800L)
+        showFloatingReply("JARVIS OFF", "Mic off panniten")
+        mainHandler.postDelayed({ hideFloatingReply() }, 1500L)
+    }
+
+    private fun pauseRecognizerForTts() {
+        mainHandler.removeCallbacksAndMessages(null)
+        mainHandler.post {
+            try {
+                isListeningNow = false
+                speechRecognizer?.cancel()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun scheduleNextListen(delayMs: Long) {
         mainHandler.removeCallbacksAndMessages(null)
         mainHandler.postDelayed({
-            if (isMicActive && !isListeningNow) {
+            if (isMicActive && !isSpeakingNow && !isListeningNow) {
                 launchRecognizerOnce()
             }
         }, delayMs)
     }
 
     private fun launchRecognizerOnce() {
-        if (!isMicActive) return
+        if (!isMicActive || isSpeakingNow) return
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ta-IN")
             putExtra(RecognizerIntent.EXTRA_SUPPORTED_LANGUAGES, arrayOf("ta-IN", "en-IN"))
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
         }
         try {
             speechRecognizer?.startListening(intent)
         } catch (_: Exception) {
             initSpeechRecognizer()
-            scheduleNextListen(1000L)
+            scheduleNextListen(300L)
         }
     }
 
     private fun processSpokenCommand(command: String) {
         val lower = command.lowercase(Locale.ROOT)
-        val reply = when {
+        when {
             lower.contains("mic off") || lower.contains("stop mic") || lower.contains("ஆஃப்") -> {
                 stopContinuousMic()
-                "Mic off panniten"
+                speak("Mic off panniten")
+                return
             }
             lower.contains("battery") || lower.contains("பேட்டரி") -> {
-                "Battery ${readBatteryPercent()} percent irukku"
+                val reply = "Battery ${readBatteryPercent()} percent irukku"
+                showFloatingReply("Q: $command", reply)
+                speak(reply)
+                return
             }
             lower.contains("ram") || lower.contains("memory") || lower.contains("மெமரி") -> {
-                "Memory ${readRamSummary()}"
+                val reply = "Memory ${readRamSummary()}"
+                showFloatingReply("Q: $command", reply)
+                speak(reply)
+                return
             }
             lower.contains("youtube") || lower.contains("யூடியூப்") -> {
-                launchPackage("com.google.android.youtube", "YouTube open panren")
+                val reply = launchPackage("com.google.android.youtube", "YouTube open panren")
+                showFloatingReply("Q: $command", reply)
+                speak(reply)
+                return
             }
             lower.contains("whatsapp") || lower.contains("வாட்ஸ்அப்") -> {
-                launchPackage("com.whatsapp", "WhatsApp open panren")
+                val reply = launchPackage("com.whatsapp", "WhatsApp open panren")
+                showFloatingReply("Q: $command", reply)
+                speak(reply)
+                return
             }
             lower.contains("settings") || lower.contains("செட்டிங்") -> {
-                val i = Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                startActivity(i)
-                "Settings open panren"
-            }
-            else -> {
-                "Kelvi: $command — Intha kelvikku offline-la pathil illa, AI API connect pannanum"
+                startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                val reply = "Settings open panren"
+                showFloatingReply("Q: $command", reply)
+                speak(reply)
+                return
             }
         }
 
-        showFloatingReply("Q: $command", reply)
-        speak(reply)
+        showFloatingReply("Q: $command", "Yosikiren...")
+        askAiForAnswer(command)
+    }
+
+    private fun askAiForAnswer(question: String) {
+        val apiKey = GEMINI_API_KEY.trim()
+        if (apiKey.isEmpty()) {
+            val fallback = "Intha kelvikku AI API key set pannala. Offline commands: Battery, RAM, YouTube, WhatsApp, Settings."
+            showFloatingReply("Q: $question", fallback)
+            speak(fallback)
+            return
+        }
+
+        networkExecutor.execute {
+            val answer = try {
+                requestGeminiAnswer(apiKey, question)
+            } catch (_: Exception) {
+                "Network error vanthuchu, konjam neram kazhichu try pannu."
+            }
+            showFloatingReply("Q: $question", answer)
+            speak(answer)
+        }
+    }
+
+        private fun requestGeminiAnswer(apiKey: String, question: String): String {
+        val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$GEMINI_MODEL:generateContent?key=$apiKey"
+        val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 10000
+            readTimeout = 15000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+        }
+
+        val prompt = "Reply concisely in simple Tamil or Tanglish matching the user's language: $question"
+        val body = JSONObject().apply {
+            put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
+        }
+
+        OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
+            writer.write(body.toString())
+            writer.flush()
+        }
+
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val raw = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
+        conn.disconnect()
+
+        if (code !in 200..299) {
+            return "AI response error ($code)"
+        }
+
+        val json = JSONObject(raw)
+        val candidates = json.optJSONArray("candidates") ?: return "Pathil kidaikkala"
+        val parts = candidates.optJSONObject(0)
+            ?.optJSONObject("content")
+            ?.optJSONArray("parts") ?: return "Pathil kidaikkala"
+        return parts.optJSONObject(0)?.optString("text")?.trim().orEmpty().ifEmpty { "Pathil kidaikkala" }
     }
 
     private fun launchPackage(pkg: String, reply: String): String {
@@ -496,14 +609,17 @@ class FloatingOrbService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun speak(text: String) {
-        if (ttsReady) {
-            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis_orb_reply")
-        }
+        if (!ttsReady) return
+        isSpeakingNow = true
+        pauseRecognizerForTts()
+        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis_orb_reply")
     }
 
     override fun onDestroy() {
         isMicActive = false
+        isSpeakingNow = false
         mainHandler.removeCallbacksAndMessages(null)
+        networkExecutor.shutdownNow()
         try {
             speechRecognizer?.destroy()
         } catch (_: Exception) {
