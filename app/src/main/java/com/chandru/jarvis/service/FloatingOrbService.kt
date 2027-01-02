@@ -1,186 +1,300 @@
 package com.chandru.jarvis.service
 
 import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.unit.dp
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
-import androidx.lifecycle.LifecycleService
-import androidx.lifecycle.setViewTreeLifecycleOwner
-import androidx.savedstate.SavedStateRegistry
-import androidx.savedstate.SavedStateRegistryController
-import androidx.savedstate.SavedStateRegistryOwner
-import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import com.chandru.jarvis.JarvisApp
 import com.chandru.jarvis.MainActivity
-import com.chandru.jarvis.R
-import com.chandru.jarvis.core.JarvisModeState
-import com.chandru.jarvis.ui.orb.FloatingOrbPanel
-import com.chandru.jarvis.ui.orb.JarvisOrbCanvas
-import com.chandru.jarvis.ui.theme.ChandruJarvisTheme
 import kotlin.math.abs
 
-class FloatingOrbService : LifecycleService(), SavedStateRegistryOwner {
+class FloatingOrbService : Service() {
 
-    private val savedStateRegistryController = SavedStateRegistryController.create(this)
-    override val savedStateRegistry: SavedStateRegistry
-        get() = savedStateRegistryController.savedStateRegistry
+    private var windowManager: WindowManager? = null
+    private var orbView: View? = null
+    private var panelView: View? = null
+    private var orbParams: WindowManager.LayoutParams? = null
 
-    private lateinit var windowManager: WindowManager
-    private var orbView: ComposeView? = null
-    private lateinit var params: WindowManager.LayoutParams
+    private val handler = Handler(Looper.getMainLooper())
+    private var longPressTriggered = false
+    private var lastTapTime = 0L
 
-    private var isExpanded by mutableStateOf(false)
-    private var orbState by mutableStateOf(JarvisModeState.IDLE)
-    private var statusText by mutableStateOf("Ready, Chandru")
+    private val longPressRunnable = Runnable {
+        longPressTriggered = true
+        Toast.makeText(this, "JARVIS: Full Command Mode", Toast.LENGTH_SHORT).show()
+        openMainApp()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
-        savedStateRegistryController.performRestore(null)
-        startForeground(NOTIFICATION_ID, buildNotification())
-        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        setupFloatingView()
+        startForegroundNotification()
+        if (Settings.canDrawOverlays(this)) {
+            showOrb()
+        } else {
+            stopSelf()
+        }
     }
 
-    private fun buildNotification(): Notification {
-        val openIntent = Intent(this, MainActivity::class.java)
-        val pendingIntent = PendingIntent.getActivity(
+    private fun startForegroundNotification() {
+        val channelId = "jarvis_orb_channel"
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                channelId,
+                "CHANDRU JARVIS Orb",
+                NotificationManager.IMPORTANCE_LOW
+            )
+            nm.createNotificationChannel(channel)
+        }
+
+        val openIntent = PendingIntent.getActivity(
             this,
             0,
-            openIntent,
+            Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE
         )
-        return NotificationCompat.Builder(this, JarvisApp.ORB_CHANNEL_ID)
+
+        val notification: Notification = NotificationCompat.Builder(this, channelId)
             .setContentTitle("CHANDRU JARVIS")
-            .setContentText("Floating Orb is active")
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentIntent(pendingIntent)
+            .setContentText("Floating Orb active")
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentIntent(openIntent)
             .setOngoing(true)
             .build()
+
+        startForeground(1001, notification)
     }
 
-    private fun setupFloatingView() {
-        val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+    private fun showOrb() {
+        if (orbView != null) return
+        windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         } else {
             @Suppress("DEPRECATION")
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
-        params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            layoutType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+        val sizePx = (74 * resources.displayMetrics.density).toInt()
+        val params = WindowManager.LayoutParams(
+            sizePx,
+            sizePx,
+            type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = 40
-            y = 320
+            x = 24
+            y = 420
+        }
+        orbParams = params
+
+        val orb = TextView(this).apply {
+            text = "JARVIS"
+            setTextColor(Color.parseColor("#00FF66"))
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#0A1A11"))
+                setStroke(dp(2), Color.parseColor("#00FF66"))
+            }
+            elevation = dp(8).toFloat()
         }
 
-        orbView = ComposeView(this).apply {
-            setViewTreeLifecycleOwner(this@FloatingOrbService)
-            setViewTreeSavedStateRegistryOwner(this@FloatingOrbService)
-            setContent {
-                ChandruJarvisTheme {
-                    if (isExpanded) {
-                        FloatingOrbPanel(
-                            state = orbState,
-                            statusText = statusText,
-                            onVoiceClick = {
-                                orbState = JarvisModeState.LISTENING
-                                statusText = "Open dashboard to speak"
-                                openDashboard()
-                            },
-                            onScreenClick = {
-                                orbState = JarvisModeState.PROCESSING
-                                statusText = "Reading screen..."
-                                openDashboard()
-                            },
-                            onAppsClick = { openDashboard() },
-                            onSettingsClick = { openDashboard() },
-                            onOpenDashboard = { openDashboard() },
-                            onClose = { isExpanded = false }
-                        )
-                    } else {
-                        JarvisOrbCanvas(
-                            state = orbState,
-                            orbSize = 72.dp,
-                            label = "JARVIS"
-                        )
-                    }
+        var initialX = 0
+        var initialY = 0
+        var initialTouchX = 0f
+        var initialTouchY = 0f
+
+        orb.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    longPressTriggered = false
+                    initialX = params.x
+                    initialY = params.y
+                    initialTouchX = event.rawX
+                    initialTouchY = event.rawY
+                    handler.postDelayed(longPressRunnable, 550)
+                    true
                 }
+
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - initialTouchX).toInt()
+                    val dy = (event.rawY - initialTouchY).toInt()
+                    if (abs(dx) > 10 || abs(dy) > 10) {
+                        handler.removeCallbacks(longPressRunnable)
+                    }
+                    params.x = initialX + dx
+                    params.y = initialY + dy
+                    windowManager?.updateViewLayout(orb, params)
+                    true
+                }
+
+                MotionEvent.ACTION_UP -> {
+                    handler.removeCallbacks(longPressRunnable)
+                    val moved = abs(event.rawX - initialTouchX) > 12 || abs(event.rawY - initialTouchY) > 12
+                    val dy = event.rawY - initialTouchY
+
+                    if (longPressTriggered) {
+                        return@setOnTouchListener true
+                    }
+
+                    if (dy < -110) {
+                        // Swipe Up -> Open Control Panel
+                        togglePanel()
+                        return@setOnTouchListener true
+                    }
+
+                    if (!moved) {
+                        val now = System.currentTimeMillis()
+                        if (now - lastTapTime < 320) {
+                            // Double Tap -> Quick Task (YouTube)
+                            lastTapTime = 0L
+                            launchPackage("com.google.android.youtube", "Opening YouTube...")
+                        } else {
+                            // Single Tap -> Quick Listen / Panel
+                            lastTapTime = now
+                            Toast.makeText(this, "JARVIS: Listening...", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    true
+                }
+
+                else -> false
             }
         }
 
-        orbView?.setOnTouchListener(object : View.OnTouchListener {
-            private var startX = 0
-            private var startY = 0
-            private var touchX = 0f
-            private var touchY = 0f
-            private var moved = false
-
-            override fun onTouch(v: View?, event: MotionEvent): Boolean {
-                when (event.action) {
-                    MotionEvent.ACTION_DOWN -> {
-                        startX = params.x
-                        startY = params.y
-                        touchX = event.rawX
-                        touchY = event.rawY
-                        moved = false
-                        return true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        val dx = (event.rawX - touchX).toInt()
-                        val dy = (event.rawY - touchY).toInt()
-                        if (abs(dx) > 10 || abs(dy) > 10) {
-                            moved = true
-                            params.x = startX + dx
-                            params.y = startY + dy
-                            orbView?.let { windowManager.updateViewLayout(it, params) }
-                        }
-                        return true
-                    }
-                    MotionEvent.ACTION_UP -> {
-                        if (!moved) {
-                            isExpanded = !isExpanded
-                        }
-                        return true
-                    }
-                }
-                return false
-            }
-        })
-
-        windowManager.addView(orbView, params)
+        orbView = orb
+        windowManager?.addView(orb, params)
     }
 
-    private fun openDashboard() {
+    private fun togglePanel() {
+        if (panelView != null) {
+            removePanel()
+            return
+        }
+        val wm = windowManager ?: return
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.CENTER
+        }
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.parseColor("#0B1610"))
+                setStroke(dp(1), Color.parseColor("#00FF66"))
+            }
+        }
+
+        val title = TextView(this).apply {
+            text = "CHANDRU JARVIS"
+            setTextColor(Color.parseColor("#00FF66"))
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        container.addView(title)
+
+        fun addAction(label: String, action: () -> Unit) {
+            val btn = Button(this).apply {
+                text = label
+                setTextColor(Color.WHITE)
+                setBackgroundColor(Color.parseColor("#132A1D"))
+                setOnClickListener {
+                    removePanel()
+                    action()
+                }
+            }
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+            container.addView(btn, lp)
+        }
+
+        addAction("Open Control Panel") { openMainApp() }
+        addAction("Open YouTube") { launchPackage("com.google.android.youtube", "Opening YouTube...") }
+        addAction("Open WhatsApp") { launchPackage("com.whatsapp", "Opening WhatsApp...") }
+        addAction("Hide Orb") { stopSelf() }
+
+        panelView = container
+        wm.addView(container, params)
+    }
+
+    private fun removePanel() {
+        panelView?.let {
+            windowManager?.removeViewImmediate(it)
+            panelView = null
+        }
+    }
+
+    private fun openMainApp() {
         val intent = Intent(this, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
         startActivity(intent)
-        isExpanded = false
     }
+
+    private fun launchPackage(packageName: String, toastMsg: String) {
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+        if (launchIntent != null) {
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            Toast.makeText(this, toastMsg, Toast.LENGTH_SHORT).show()
+            startActivity(launchIntent)
+        } else {
+            Toast.makeText(this, "App not installed", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     override fun onDestroy() {
-        orbView?.let { windowManager.removeView(it) }
-        orbView = null
+        handler.removeCallbacks(longPressRunnable)
+        removePanel()
+        orbView?.let {
+            windowManager?.removeViewImmediate(it)
+            orbView = null
+        }
         super.onDestroy()
-    }
-
-    companion object {
-        private const val NOTIFICATION_ID = 1001
     }
 }
