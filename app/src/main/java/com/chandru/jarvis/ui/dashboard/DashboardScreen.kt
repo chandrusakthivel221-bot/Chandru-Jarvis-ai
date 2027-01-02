@@ -124,8 +124,8 @@ fun DashboardScreen(
         )
     }
 
-    val batteryPct = remember(context) { readBatteryPercent(context) }
-    val ramText = remember(context) { readRamSummary(context) }
+    val batteryPct: Int = remember(context) { readBatteryPercent(context) }
+    val ramText: String = remember(context) { readRamSummary(context) }
 
     val navItems = listOf(
         Triple("Dashboard", Icons.Outlined.Dashboard, "Dashboard"),
@@ -473,4 +473,142 @@ private fun JarvisNeonOrb(
     label: String,
     onClick: () -> Unit
 ) {
-    val transition =
+    val transition = rememberInfiniteTransition(label = "orb")
+    val pulse by transition.animateFloat(
+        initialValue = 0.88f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = if (active) 700 else 1600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse"
+    )
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "wave"
+    )
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(156.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val baseRadius = size.minDimension * 0.34f
+
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(NeonGreen.copy(alpha = 0.35f), Color.Transparent),
+                    center = center,
+                    radius = size.minDimension * 0.5f * pulse
+                )
+            )
+            drawCircle(
+                color = NeonGreen.copy(alpha = 0.85f),
+                radius = baseRadius * pulse,
+                center = center,
+                style = Stroke(width = 3.dp.toPx())
+            )
+            drawCircle(
+                color = NeonGreen.copy(alpha = 0.35f),
+                radius = baseRadius * 0.72f,
+                center = center,
+                style = Stroke(width = 1.5.dp.toPx())
+            )
+
+            val path = Path()
+            val waveWidth = baseRadius * 1.4f
+            val startX = center.x - waveWidth / 2f
+            val steps = 28
+            for (i in 0..steps) {
+                val t = i.toFloat() / steps
+                val x = startX + waveWidth * t
+                val amp = if (active) 10.dp.toPx() else 4.dp.toPx()
+                val y = center.y + sin(t * 4 * PI + phase).toFloat() * amp
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(
+                path = path,
+                color = NeonGreen,
+                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 14.dp)
+                .background(BgDark.copy(alpha = 0.85f), RoundedCornerShape(8.dp))
+                .padding(horizontal = 8.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = label,
+                color = NeonGreen,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickActionTile(
+    title: String,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = CardDark,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, BorderDark),
+        modifier = modifier.clickable(onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(icon, contentDescription = title, tint = NeonGreen, modifier = Modifier.size(20.dp))
+            Text(text = title, color = Color.White, fontSize = 11.sp, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun StatusRow(icon: ImageVector, label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(icon, contentDescription = label, tint = NeonGreen, modifier = Modifier.size(16.dp))
+            Text(text = label, color = Color(0xFFB7D4C3), fontSize = 13.sp)
+        }
+        Text(text = value, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+private fun readBatteryPercent(context: Context): Int {
+    val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+    val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+    return if (level >= 0 && scale > 0) (level * 100) / scale else 0
+}
+
+private fun readRamSummary(context: Context): String {
+    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return "N/A"
+    val info = ActivityManager.MemoryInfo()
+    am.getMemoryInfo(info)
+    val availGb = info.availMem / (1024.0 * 1024.0 * 1024.0)
+    val totalGb = info.totalMem / (1024.0 * 1024.0 * 1024.0)
+    return String.format(Locale.US, "%.1f GB / %.1f GB", availGb, totalGb)
+}
