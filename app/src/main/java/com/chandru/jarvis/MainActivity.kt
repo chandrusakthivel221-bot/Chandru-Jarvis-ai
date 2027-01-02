@@ -84,7 +84,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ta-IN")
-            putExtra(RecognizerIntent.EXTRA_EXTRA_SUPPORTED_LANGUAGES, arrayOf("ta-IN", "en-IN"))
+            putExtra(RecognizerIntent.EXTRA_SUPPORTED_LANGUAGES, arrayOf("ta-IN", "en-IN"))
             putExtra(RecognizerIntent.EXTRA_PROMPT, "CHANDRU JARVIS-டம் பேசு...")
         }
         try {
