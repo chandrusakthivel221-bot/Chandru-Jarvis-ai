@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CHANDRU JARVIS</string>
+    <string name="accessibility_service_description">Chandru Jarvis AI helps read screen content with your permission and perform supported actions.</string>
+    <string name="orb_channel_name">Chandru Jarvis Floating Orb</string>
+</resources>
