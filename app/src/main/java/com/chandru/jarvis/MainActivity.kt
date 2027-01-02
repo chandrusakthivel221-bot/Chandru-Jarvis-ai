@@ -67,6 +67,22 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 }
             }
         }
+
+        if (intent?.action == FloatingOrbService.ACTION_TRIGGER_VOICE) {
+            startVoiceInput { spoken ->
+                handleCommandWithReply(spoken)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action == FloatingOrbService.ACTION_TRIGGER_VOICE) {
+            startVoiceInput { spoken ->
+                handleCommandWithReply(spoken)
+            }
+        }
     }
 
     override fun onInit(status: Int) {
