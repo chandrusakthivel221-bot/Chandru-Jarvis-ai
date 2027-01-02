@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -140,6 +141,7 @@ fun DashboardScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(BgDark)
+            .statusBarsPadding()
     ) {
         Row(
             modifier = Modifier
@@ -467,7 +469,6 @@ fun DashboardScreen(
     }
 }
 
-@Composable
 private fun JarvisNeonOrb(
     active: Boolean,
     label: String,
@@ -612,3 +613,4 @@ private fun readRamSummary(context: Context): String {
     val totalGb = info.totalMem / (1024.0 * 1024.0 * 1024.0)
     return String.format(Locale.US, "%.1f GB / %.1f GB", availGb, totalGb)
 }
+
