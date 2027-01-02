@@ -468,7 +468,7 @@ fun DashboardScreen(
         }
     }
 }
-
+@Composable
 private fun JarvisNeonOrb(
     active: Boolean,
     label: String,
