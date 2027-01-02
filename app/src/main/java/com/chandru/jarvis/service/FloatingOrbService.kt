@@ -266,8 +266,8 @@ class FloatingOrbService : Service(), TextToSpeech.OnInitListener {
 
         mainHandler.post {
             if (replyView == null) {
-                val card = LinearLayout
-                                    orientation = LinearLayout.VERTICAL
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
                     setPadding(
                         (14 * density).toInt(),
                         (12 * density).toInt(),
@@ -542,7 +542,7 @@ class FloatingOrbService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun requestGeminiAnswer(apiKey: String, question: String): String {
+        private fun requestGeminiAnswer(apiKey: String, question: String): String {
         val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$GEMINI_MODEL:generateContent?key=$apiKey"
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
